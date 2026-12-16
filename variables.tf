@@ -55,24 +55,24 @@ EOT
     storage_size_in_gb                                 = number
     subnet_id                                          = string
     vcores                                             = number
-    tags                                               = optional(map(string))
-    storage_iops                                       = optional(number)
-    storage_account_type                               = optional(string)
-    service_principal_type                             = optional(string)
-    public_data_endpoint_enabled                       = optional(bool)
-    proxy_override                                     = optional(string)
-    minimum_tls_version                                = optional(string)
-    dns_zone_partner_id                                = optional(string)
-    hybrid_secondary_usage                             = optional(string)
-    general_purpose_v2_enabled                         = optional(bool)
-    timezone_id                                        = optional(string)
-    database_format                                    = optional(string)
-    collation                                          = optional(string)
+    administrator_login                                = optional(string)
     administrator_login_password                       = optional(string)
     administrator_login_password_key_vault_id          = optional(string)
     administrator_login_password_key_vault_secret_name = optional(string)
-    administrator_login                                = optional(string)
+    collation                                          = optional(string)
+    database_format                                    = optional(string)
+    dns_zone_partner_id                                = optional(string)
+    general_purpose_v2_enabled                         = optional(bool)
+    hybrid_secondary_usage                             = optional(string)
     maintenance_configuration_name                     = optional(string)
+    minimum_tls_version                                = optional(string)
+    proxy_override                                     = optional(string)
+    public_data_endpoint_enabled                       = optional(bool)
+    service_principal_type                             = optional(string)
+    storage_account_type                               = optional(string)
+    storage_iops                                       = optional(number)
+    tags                                               = optional(map(string))
+    timezone_id                                        = optional(string)
     zone_redundant_enabled                             = optional(bool)
     azure_active_directory_administrator = optional(object({
       azuread_authentication_only_enabled = optional(bool)
@@ -92,6 +92,22 @@ EOT
       update = optional(string)
     }))
   }))
+  validation {
+    condition = alltrue([
+      for k, v in var.mssql_managed_instances : (
+        (v.administrator_login_password_key_vault_id == null) == (v.administrator_login_password_key_vault_secret_name == null)
+      )
+    ])
+    error_message = "must set both administrator_login_password_key_vault_id and administrator_login_password_key_vault_secret_name, or neither"
+  }
+  validation {
+    condition = alltrue([
+      for k, v in var.mssql_managed_instances : (
+        length(trimspace(v.location)) > 0
+      )
+    ])
+    error_message = "must not be empty"
+  }
   validation {
     condition = alltrue([
       for k, v in var.mssql_managed_instances : (
@@ -130,7 +146,7 @@ EOT
         contains(["BC_Gen4", "BC_Gen5", "BC_Gen8IH", "BC_Gen8IM", "GP_Gen4", "GP_Gen5", "GP_Gen8IH", "GP_Gen8IM"], v.sku_name)
       )
     ])
-    error_message = "must be one of: BC_Gen4, BC_Gen5, BC_Gen8IH, BC_Gen8IM, GP_Gen4, GP_Gen5, GP_Gen8IH, GP_Gen8IM"
+    error_message = "must be one of: \"BC_Gen4\", \"BC_Gen5\", \"BC_Gen8IH\", \"BC_Gen8IM\", \"GP_Gen4\", \"GP_Gen5\", \"GP_Gen8IH\", \"GP_Gen8IM\""
   }
   validation {
     condition = alltrue([
@@ -138,7 +154,7 @@ EOT
         contains([for v in ["LicenseIncluded", "BasePrice"] : lower(v)], lower(v.license_type))
       )
     ])
-    error_message = "must be one of: LicenseIncluded, BasePrice"
+    error_message = "must be one of: \"LicenseIncluded\", \"BasePrice\""
   }
   validation {
     condition = alltrue([
@@ -147,6 +163,14 @@ EOT
       )
     ])
     error_message = "must be between 32 and 32768"
+  }
+  validation {
+    condition = alltrue([
+      for k, v in var.mssql_managed_instances : (
+        can(regex("^(/[^/]+/[^/]+)+$", v.subnet_id))
+      )
+    ])
+    error_message = "must be a valid Azure resource ID"
   }
   validation {
     condition = alltrue([
@@ -194,7 +218,7 @@ EOT
         v.azure_active_directory_administrator == null || (contains(["Application", "Group", "User"], v.azure_active_directory_administrator.principal_type))
       )
     ])
-    error_message = "must be one of: Application, Group, User"
+    error_message = "must be one of: \"Application\", \"Group\", \"User\""
   }
   validation {
     condition = alltrue([
@@ -218,7 +242,7 @@ EOT
         v.database_format == null || (contains(["AlwaysUpToDate", "SQLServer2022"], v.database_format))
       )
     ])
-    error_message = "must be one of: AlwaysUpToDate, SQLServer2022"
+    error_message = "must be one of: \"AlwaysUpToDate\", \"SQLServer2022\""
   }
   validation {
     condition = alltrue([
@@ -226,7 +250,7 @@ EOT
         v.hybrid_secondary_usage == null || (contains(["Active", "Passive"], v.hybrid_secondary_usage))
       )
     ])
-    error_message = "must be one of: Active, Passive"
+    error_message = "must be one of: \"Active\", \"Passive\""
   }
   validation {
     condition = alltrue([
@@ -234,7 +258,15 @@ EOT
         v.identity == null || (contains(["UserAssigned", "SystemAssigned", "SystemAssigned, UserAssigned"], v.identity.type))
       )
     ])
-    error_message = "must be one of: UserAssigned, SystemAssigned, SystemAssigned, UserAssigned"
+    error_message = "must be one of: \"UserAssigned\", \"SystemAssigned\", \"SystemAssigned, UserAssigned\""
+  }
+  validation {
+    condition = alltrue([
+      for k, v in var.mssql_managed_instances : (
+        v.identity == null || (v.identity.identity_ids == null || (alltrue([for x in v.identity.identity_ids : can(regex("^(/[^/]+/[^/]+)+$", x))])))
+      )
+    ])
+    error_message = "must be a valid Azure resource ID"
   }
   validation {
     condition = alltrue([
@@ -242,7 +274,7 @@ EOT
         v.maintenance_configuration_name == null || ((contains(["SQL_Default"], v.maintenance_configuration_name)) || (can(regex("^SQL_[A-Za-z0-9]+_MI_\\d+$", v.maintenance_configuration_name))))
       )
     ])
-    error_message = "any of: must be one of: SQL_Default; expected a name in the format `SQL_{Location}_MI_{Number}` or `SQL_Default`"
+    error_message = "any of: must be one of: \"SQL_Default\"; expected a name in the format `SQL_{Location}_MI_{Number}` or `SQL_Default`"
   }
   validation {
     condition = alltrue([
@@ -250,7 +282,7 @@ EOT
         v.minimum_tls_version == null || (contains(["1.2"], v.minimum_tls_version))
       )
     ])
-    error_message = "must be one of: 1.2"
+    error_message = "must be one of: \"1.2\""
   }
   validation {
     condition = alltrue([
@@ -258,7 +290,7 @@ EOT
         v.proxy_override == null || (contains(["Redirect", "Proxy"], v.proxy_override))
       )
     ])
-    error_message = "must be one of: Redirect, Proxy"
+    error_message = "must be one of: \"Redirect\", \"Proxy\""
   }
   validation {
     condition = alltrue([
@@ -266,7 +298,7 @@ EOT
         v.service_principal_type == null || (contains(["SystemAssigned"], v.service_principal_type))
       )
     ])
-    error_message = "must be one of: SystemAssigned"
+    error_message = "must be one of: \"SystemAssigned\""
   }
   validation {
     condition = alltrue([
@@ -274,7 +306,7 @@ EOT
         v.storage_account_type == null || (contains(["GRS", "LRS", "ZRS", "GZRS"], v.storage_account_type))
       )
     ])
-    error_message = "must be one of: GRS, LRS, ZRS, GZRS"
+    error_message = "must be one of: \"GRS\", \"LRS\", \"ZRS\", \"GZRS\""
   }
   validation {
     condition = alltrue([
@@ -300,6 +332,6 @@ EOT
     ])
     error_message = "[from tags.Validate: invalid when len(value) > 50]"
   }
-  # Note: 10 additional provider-side validators are enforced at apply time but not mirrored as validation{} blocks here (bespoke or non-mechanically-translatable).
+  # Note: 5 additional provider-side validators are enforced at apply time but not mirrored as validation{} blocks here (bespoke or non-mechanically-translatable).
 }
 
